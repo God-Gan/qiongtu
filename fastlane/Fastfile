@@ -11,6 +11,38 @@ KEYCHAIN_NAME = "ci-build"
 # create_keychain 会把钥匙串写到 ~/Library/Keychains/<name>-db
 KEYCHAIN_PATH = File.expand_path("~/Library/Keychains/#{KEYCHAIN_NAME}-db")
 
+# TEAM_ID 未设置时的兜底：登录苹果开发者后台列出账号全部 team
+# （免费账号的 Personal Team 也会列出，只是网页后台不显示 Membership details），
+# 取第一个非企业（in_house != true）的 team，多个候选时优先 Individual（个人/免费）。
+def detect_team_id
+  require "spaceship"
+
+  UI.message("TEAM_ID 未设置，正在登录苹果开发者账号自动探测……")
+  begin
+    Spaceship::Portal.login(ENV["FASTLANE_USER"], ENV["FASTLANE_PASSWORD"])
+    teams = Spaceship::Portal.client.teams || []
+  rescue StandardError => e
+    UI.user_error!("自动探测 team 失败：#{e.message}。请检查 APPLE_ID / FASTLANE_SESSION，或直接在 GitHub Secrets 里设置 TEAM_ID")
+  end
+  UI.user_error!("账号下没有任何 team：请直接在 GitHub Secrets 里设置 TEAM_ID") if teams.empty?
+
+  UI.important("账号下共有 #{teams.length} 个 team：")
+  teams.each_with_index do |t, i|
+    tid = t["teamId"] || t["team_id"]
+    in_house = t.key?("inHouse") ? t["inHouse"] : t["in_house"]
+    UI.message("  [#{i}] team_id=#{tid}  name=#{t['name']}  type=#{t['type']}  in_house=#{in_house.inspect}")
+  end
+
+  candidates = teams.reject { |t| (t.key?("inHouse") ? t["inHouse"] : t["in_house"]) == true }
+  candidates = teams if candidates.empty?
+  chosen = candidates.find { |t| t["type"].to_s == "Individual" } || candidates.first
+  team_id = chosen["teamId"] || chosen["team_id"]
+  UI.user_error!("探测到的 team 缺少 team_id 字段，请手动设置 TEAM_ID secret") if team_id.to_s.empty?
+
+  UI.important(">>> TEAM_ID 自动探测结果：#{team_id}（#{chosen['name']} / #{chosen['type']}）——建议把它填进 GitHub Secret：TEAM_ID=#{team_id}")
+  team_id
+end
+
 platform :ios do
   desc "用免费 Apple 开发者账号（Personal Team）编译并签名出 IPA"
   lane :ci_build do
@@ -19,7 +51,8 @@ platform :ios do
     if bundle_id.empty?
       UI.user_error!("BUNDLE_ID 为空：请设置 BUNDLE_ID secret，或在触发 workflow 时填写 bundle_id")
     end
-    UI.user_error!("TEAM_ID 为空：请在 GitHub Secrets 里设置 TEAM_ID") if team_id.empty?
+    team_id = detect_team_id if team_id.empty?
+    ENV["FASTLANE_TEAM_ID"] = team_id
 
     FileUtils.mkdir_p(BUILD_DIR)
 

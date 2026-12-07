@@ -44,7 +44,9 @@ jobs:
         run: |
           set -e
           [ -n "$FASTLANE_USER" ] || { echo "::error::缺少 secret APPLE_ID（你的 Apple ID 邮箱）"; exit 1; }
-          [ -n "$TEAM_ID" ] || { echo "::error::缺少 secret TEAM_ID（10 位团队 ID）"; exit 1; }
+          if [ -z "$TEAM_ID" ]; then
+            echo "::notice::TEAM_ID 未设置：fastlane 将自动探测账号的 team 并在日志打印（搜索「TEAM_ID 自动探测结果」）"
+          fi
           [ -n "$BUNDLE_ID" ] || { echo "::error::BUNDLE_ID 为空：请设置 BUNDLE_ID secret，或触发 workflow 时填写 bundle_id"; exit 1; }
           if [ -z "$FASTLANE_SESSION" ] && [ -z "$FASTLANE_PASSWORD" ]; then
             echo "::error::FASTLANE_SESSION 与 APPLE_ID_PASSWORD 至少要配置一个（推荐 FASTLANE_SESSION）"

@@ -34,7 +34,7 @@ git push -u origin <包含 CI 的分支名>:main
 | `APPLE_ID` | 必填 | 你的 Apple ID 邮箱，fastlane 用它登录苹果开发者后台 | 就是你的 Apple ID 邮箱 |
 | `FASTLANE_SESSION` | 推荐 | Apple ID 的登录会话令牌（开了双重认证的账号必须用这个） | 见下方「获取 FASTLANE_SESSION」 |
 | `APPLE_ID_PASSWORD` | 可选 | Apple ID 密码。开了双重认证时单独密码登录不了，只是备用 | 你的 Apple ID 密码 |
-| `TEAM_ID` | 必填 | 你的（个人）团队 ID，决定证书和描述文件归属 | 登录 [developer.apple.com/account](https://developer.apple.com/account) → Membership details → **Team ID**（10 位字母数字，免费账号也有） |
+| `TEAM_ID` | 可选 | 你的（个人）团队 ID，决定证书和描述文件归属。留空则 workflow 登录账号自动列出所有 team，选用你的 Personal Team 并把 team_id 打印在日志里 | 登录 [developer.apple.com/account](https://developer.apple.com/account) → Membership details → **Team ID**（10 位字母数字）。免费账号页面上往往没有 Membership details、看不到 Team ID——看不到就直接留空，构建后到「fastlane 编译并签名」步骤的日志里搜 `TEAM_ID 自动探测结果`，拿到后建议填回 secret |
 | `BUNDLE_ID` | 必填¹ | 换成你自己的 Bundle ID，例如 `com.zhangsan.qiongtu` | 自己起一个全球唯一的反域名，别用作者的 `com.taoo.xiutu` |
 | `DEVICE_UDID` | 可选 | 你 iPhone 的 UDID，填了 workflow 会自动把设备注册进描述文件 | 见下方「获取 DEVICE_UDID」 |
 
