@@ -99,8 +99,8 @@ eyJhbGciOiJBMjU2R0NN.....（很长的一整段）
 **构建报错「maximum number of certificates」/「You already have a current Apple Development certificate」**
 免费账号的 Apple Development 证书有数量上限。去 [证书管理页](https://developer.apple.com/account/resources/certificates/list) 把不认识的、旧的 Development 证书 Revoke 掉，再重跑。
 
-**构建报错 401 / Unauthorized / session expired**
-`FASTLANE_SESSION` 过期了，重新 `fastlane spaceauth` 生成并更新 secret。
+**构建报错 401 / Unauthorized / session expired / Invalid username and password combination**
+`FASTLANE_SESSION` 过期了，重新 `fastlane spaceauth` 生成并更新 secret。只配了 FASTLANE_SESSION 没配密码时，session 过期后 fastlane 会回退尝试密码登录，这时报的就是"密码错误"——不是密码真的错了，更新 session 即可。
 
 **构建报错「Could not find App ID」或签名后装不上，提示设备不受信任**
 描述文件里没有你的设备。检查 `DEVICE_UDID` 是否填对并重跑（workflow 会自动注册设备并重新生成描述文件）。免费账号可注册的设备数量很少，注意别到处乱填。

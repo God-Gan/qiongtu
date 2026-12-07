@@ -11,33 +11,59 @@ KEYCHAIN_NAME = "ci-build"
 # create_keychain 会把钥匙串写到 ~/Library/Keychains/<name>-db
 KEYCHAIN_PATH = File.expand_path("~/Library/Keychains/#{KEYCHAIN_NAME}-db")
 
+# 只配置 FASTLANE_SESSION（无密码）时的关键兼容处理：
+# fastlane 的 Spaceship::Client#login 会先用 AccountManager 索要非空密码，
+# 通过之后才校验 FASTLANE_SESSION（session 有效则直接短路，密码不会被发给苹果）。
+# 不补这个占位密码，cert/sigh 会在 CI 里报
+# "Missing password for user ..., and running in non-interactive shell"。
+if !ENV["FASTLANE_SESSION"].to_s.strip.empty? && ENV["FASTLANE_PASSWORD"].to_s.strip.empty?
+  ENV["FASTLANE_PASSWORD"] = "placeholder-unused-when-fastlane-session-is-valid"
+end
+
 # TEAM_ID 未设置时的兜底：登录苹果开发者后台列出账号全部 team
 # （免费账号的 Personal Team 也会列出，只是网页后台不显示 Membership details），
-# 取第一个非企业（in_house != true）的 team，多个候选时优先 Individual（个人/免费）。
+# 取第一个非企业（type != In-House）的 team，多个候选时优先 Individual（个人/免费）。
 def detect_team_id
   require "spaceship"
 
   UI.message("TEAM_ID 未设置，正在登录苹果开发者账号自动探测……")
+  if ENV["FASTLANE_SESSION"].to_s.strip.empty?
+    # 无 session 的 fallback：账号密码登录（适合未开双重认证的账号）
+    begin
+      Spaceship::Portal.login(ENV["FASTLANE_USER"], ENV["FASTLANE_PASSWORD"])
+    rescue StandardError => e
+      UI.user_error!("登录失败：#{e.message}。请检查 APPLE_ID / APPLE_ID_PASSWORD；开了双重认证的账号请配置 FASTLANE_SESSION")
+    end
+    client = Spaceship::Portal.client
+  else
+    # 有 FASTLANE_SESSION：绕开 login()（它会先索要密码再验证 session），
+    # 用 spaceship 自己的装载器把 session 灌进 cookie jar，随后用真实请求验证。
+    client = Spaceship::PortalClient.new
+    begin
+      client.load_session_from_env
+    rescue StandardError => e
+      UI.user_error!("FASTLANE_SESSION 无法解析：#{e.message}。请重新运行 fastlane spaceauth -u <你的Apple ID>，把整段输出原样粘贴为 secret")
+    end
+    Spaceship::Portal.client = client
+  end
+
   begin
-    Spaceship::Portal.login(ENV["FASTLANE_USER"], ENV["FASTLANE_PASSWORD"])
-    teams = Spaceship::Portal.client.teams || []
+    teams = client.teams || []
   rescue StandardError => e
-    UI.user_error!("自动探测 team 失败：#{e.message}。请检查 APPLE_ID / FASTLANE_SESSION，或直接在 GitHub Secrets 里设置 TEAM_ID")
+    UI.user_error!("获取 team 列表失败：#{e.message}。多半是 FASTLANE_SESSION 已过期：重新 fastlane spaceauth 生成并更新 secret；或直接设置 TEAM_ID secret 跳过探测")
   end
   UI.user_error!("账号下没有任何 team：请直接在 GitHub Secrets 里设置 TEAM_ID") if teams.empty?
 
   UI.important("账号下共有 #{teams.length} 个 team：")
   teams.each_with_index do |t, i|
-    tid = t["teamId"] || t["team_id"]
-    in_house = t.key?("inHouse") ? t["inHouse"] : t["in_house"]
-    UI.message("  [#{i}] team_id=#{tid}  name=#{t['name']}  type=#{t['type']}  in_house=#{in_house.inspect}")
+    UI.message("  [#{i}] team_id=#{t['teamId']}  name=#{t['name']}  type=#{t['type']}")
   end
 
-  candidates = teams.reject { |t| (t.key?("inHouse") ? t["inHouse"] : t["in_house"]) == true }
+  candidates = teams.reject { |t| t["type"] == "In-House" }
   candidates = teams if candidates.empty?
   chosen = candidates.find { |t| t["type"].to_s == "Individual" } || candidates.first
-  team_id = chosen["teamId"] || chosen["team_id"]
-  UI.user_error!("探测到的 team 缺少 team_id 字段，请手动设置 TEAM_ID secret") if team_id.to_s.empty?
+  team_id = chosen["teamId"].to_s
+  UI.user_error!("探测到的 team 缺少 teamId 字段，请手动设置 TEAM_ID secret") if team_id.empty?
 
   UI.important(">>> TEAM_ID 自动探测结果：#{team_id}（#{chosen['name']} / #{chosen['type']}）——建议把它填进 GitHub Secret：TEAM_ID=#{team_id}")
   team_id
