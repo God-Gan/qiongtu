@@ -1,23 +1,29 @@
 # 用 GitHub Actions 云端编译并签名 IPA
 
-不需要 Mac。把代码放到你自己的 GitHub 私有仓库，配好几个 Secrets，点一下按钮，GitHub 的 macOS 云主机就会用**你自己的免费 Apple 开发者账号**编译并签名出 IPA，然后传到手机用 SideStore 安装、自动续签。
+不需要 Mac。Fork 本仓库（或把代码放到你自己的 GitHub 仓库，公开即可），配好几个 Secrets，点一下按钮，GitHub 的 macOS 云主机就会用**你自己的免费 Apple 开发者账号**编译并签名出 IPA，然后传到手机用 SideStore 安装、自动续签。
 
 签名用的是社区成熟方案 **fastlane**（`cert` + `sigh` + `gym`）：用你的 Apple ID 登录苹果开发者后台，自动创建开发证书、注册设备、生成描述文件，再手动签名打包。免费账号描述文件 7 天过期是苹果的限制，到期由 SideStore 自动续签，不影响构建。
 
-## 费用说明
+## 费用与安全
 
-GitHub 免费账号每月有 2000 分钟私有仓库 Actions 额度，**macOS runner 按 10 倍计费**（1 分钟算 10 分钟），相当于约 200 分钟 macOS 时间。本项目一次构建大约 15–25 分钟，每月够构建 8–10 次。公开仓库免费用 macOS runner，但**强烈不建议**：FASTLANE_SESSION 泄露等于 Apple ID 被盗，请用私有仓库。
+**费用：公开仓库零成本。** 公开仓库使用 GitHub Actions 完全免费，macOS runner 也一样，没有分钟数限制。「每月 2000 分钟额度、macOS 按 10 倍计费」只针对**私有**仓库，公开 fork 不受此约束，随便构建。
 
-## 一、建私有仓库
+**安全：公开仓库同样安全。** 仓库 Secrets 加密存储、保存后任何人（包括你自己）都无法在网页上回读；GitHub 不会把 secrets 提供给来自 fork 的 Pull Request 所触发的 workflow，外人无法通过提 PR 偷走你的 `FASTLANE_SESSION`。只需守住两条常识：
 
-1. 在 GitHub 新建一个**私有（Private）仓库**，例如 `qiongtu-ios`。
-2. 把本仓库代码推进去：
+- 别把 `FASTLANE_SESSION` 写进代码、issue、评论或日志——它泄露等于 Apple ID 被盗；
+- 合并外部 PR 前，确认它没有改动 `.github/workflows/` 下的文件。
+
+## 一、准备仓库（公开即可）
+
+1. 直接 **Fork** 本仓库，或把代码 push 到你自己的公开仓库：
 
 ```bash
 git clone <本仓库地址> qiongtu && cd qiongtu
-git remote set-url origin git@github.com:<你的用户名>/qiongtu-ios.git
+git remote set-url origin git@github.com:<你的用户名>/<你的仓库名>.git
 git push -u origin <包含 CI 的分支名>:main
 ```
+
+2. **Fork 来的仓库要先手动启用一次 Actions**：打开你 fork 仓库的 **Actions** 标签页，GitHub 会显示一个提示条，点其中的绿色按钮（"I understand my workflows, go ahead and enable them"）即可。只点这一次，之后 Run workflow 按钮才会出现。自己新建（非 fork）的仓库没有这一步。
 
 ## 二、配置 Secrets
 
@@ -55,7 +61,7 @@ eyJhbGciOiJBMjU2R0NN.....（很长的一整段）
 
 注意：
 
-- 这个令牌相当于你 Apple ID 的登录态，**务必只放在私有仓库的 Secrets 里**。
+- 这个令牌相当于你 Apple ID 的登录态，**务必只放在仓库 Secrets 里**（公开仓库的 Secrets 同样加密且不可回读），不要写进代码、issue 或评论。
 - 有效期通常几周到一个月。workflow 报 401 / unauthorized / session expired 之类错误时，重新跑一遍 `spaceauth` 更新 secret 即可。
 
 ### 获取 DEVICE_UDID
