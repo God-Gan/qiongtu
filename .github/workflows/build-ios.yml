@@ -30,6 +30,10 @@ jobs:
       TEAM_ID: ${{ secrets.TEAM_ID }}
       BUNDLE_ID: ${{ inputs.bundle_id || secrets.BUNDLE_ID }}
       DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+      # 免费 Personal Team：在 Mac 上用 Xcode 导出后填入（见 docs/GITHUB_ACTIONS_BUILD.md）
+      SIGNING_CERTIFICATE_BASE64: ${{ secrets.SIGNING_CERTIFICATE_BASE64 }}
+      SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+      PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
       FASTLANE_SKIP_UPDATE_CHECK: "1"
       FASTLANE_HIDE_CHANGELOG: "1"
       FASTLANE_OPT_OUT_USAGE: "YES"
@@ -43,14 +47,24 @@ jobs:
         shell: bash
         run: |
           set -e
-          [ -n "$FASTLANE_USER" ] || { echo "::error::缺少 secret APPLE_ID（你的 Apple ID 邮箱）"; exit 1; }
-          if [ -z "$TEAM_ID" ]; then
-            echo "::notice::TEAM_ID 未设置：fastlane 将自动探测账号的 team 并在日志打印（搜索「TEAM_ID 自动探测结果」）"
-          fi
           [ -n "$BUNDLE_ID" ] || { echo "::error::BUNDLE_ID 为空：请设置 BUNDLE_ID secret，或触发 workflow 时填写 bundle_id"; exit 1; }
-          if [ -z "$FASTLANE_SESSION" ] && [ -z "$FASTLANE_PASSWORD" ]; then
-            echo "::error::FASTLANE_SESSION 与 APPLE_ID_PASSWORD 至少要配置一个（推荐 FASTLANE_SESSION）"
-            exit 1
+
+          exported_ok=true
+          for s in SIGNING_CERTIFICATE_BASE64 SIGNING_CERTIFICATE_PASSWORD PROVISIONING_PROFILE_BASE64; do
+            if [ -z "${!s}" ]; then exported_ok=false; fi
+          done
+
+          if $exported_ok; then
+            echo "::notice::已配置预导出签名 secrets，将走免费账号 / Personal Team 构建路径（不调用 cert/sigh）"
+          else
+            [ -n "$FASTLANE_USER" ] || { echo "::error::缺少 APPLE_ID；免费账号请改配 SIGNING_CERTIFICATE_BASE64、SIGNING_CERTIFICATE_PASSWORD、PROVISIONING_PROFILE_BASE64（见 docs/GITHUB_ACTIONS_BUILD.md）"; exit 1; }
+            if [ -z "$FASTLANE_SESSION" ] && [ -z "$FASTLANE_PASSWORD" ]; then
+              echo "::error::FASTLANE_SESSION 与 APPLE_ID_PASSWORD 至少要配置一个（付费 Portal 路径）；免费账号请配齐上述 SIGNING_* secrets"
+              exit 1
+            fi
+            if [ -z "$TEAM_ID" ]; then
+              echo "::notice::TEAM_ID 未设置：将尝试 Developer Portal 自动探测（免费 Personal Team 通常会得到 0 个 team，请改用 SIGNING_* secrets）"
+            fi
           fi
 
       - name: 选择 Xcode 版本
