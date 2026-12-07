@@ -120,6 +120,8 @@
 
 用 Xcode 打开 `XiuTu.xcodeproj`，scheme `XiuTu`，换成你自己的开发者团队后编译。
 
+没有 Mac 也可以用 GitHub Actions 云端编译、并用自己的免费 Apple 账号自动签名出 IPA，配合 SideStore 安装续签，步骤见 [docs/GITHUB_ACTIONS_BUILD.md](docs/GITHUB_ACTIONS_BUILD.md)。
+
 Release 里的 IPA 用作者的个人开发证书签名，只能装在作者登记过的设备上，别人的手机装不上。**作者不提供任何签名服务**，请用你自己的证书重新签名，或者自己从源码编译。
 
 ## Mac 版

@@ -1,0 +1,74 @@
+---
+name: 构建 iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "Bundle ID（留空则使用 BUNDLE_ID secret）"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ios
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 编译并签名 IPA
+    runs-on: macos-15
+    env:
+      # secrets 到 fastlane 环境变量的映射（fastlane 会自动读取 FASTLANE_* 变量）
+      FASTLANE_USER: ${{ secrets.APPLE_ID }}
+      FASTLANE_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+      FASTLANE_SESSION: ${{ secrets.FASTLANE_SESSION }}
+      FASTLANE_TEAM_ID: ${{ secrets.TEAM_ID }}
+      TEAM_ID: ${{ secrets.TEAM_ID }}
+      BUNDLE_ID: ${{ inputs.bundle_id || secrets.BUNDLE_ID }}
+      DEVICE_UDID: ${{ secrets.DEVICE_UDID }}
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+      FASTLANE_OPT_OUT_USAGE: "YES"
+      LC_ALL: en_US.UTF-8
+      LANG: en_US.UTF-8
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 检查必需的 Secrets
+        shell: bash
+        run: |
+          set -e
+          [ -n "$FASTLANE_USER" ] || { echo "::error::缺少 secret APPLE_ID（你的 Apple ID 邮箱）"; exit 1; }
+          [ -n "$TEAM_ID" ] || { echo "::error::缺少 secret TEAM_ID（10 位团队 ID）"; exit 1; }
+          [ -n "$BUNDLE_ID" ] || { echo "::error::BUNDLE_ID 为空：请设置 BUNDLE_ID secret，或触发 workflow 时填写 bundle_id"; exit 1; }
+          if [ -z "$FASTLANE_SESSION" ] && [ -z "$FASTLANE_PASSWORD" ]; then
+            echo "::error::FASTLANE_SESSION 与 APPLE_ID_PASSWORD 至少要配置一个（推荐 FASTLANE_SESSION）"
+            exit 1
+          fi
+
+      - name: 选择 Xcode 版本
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          # latest-stable 会跟随 runner 镜像里的最新正式版 Xcode（含 iOS 17 SDK）。
+          # 如果未来新版 Xcode 编译出错，可以改成固定版本，例如 "16.4"
+          xcode-version: latest-stable
+
+      - name: 安装 Ruby 依赖（fastlane）
+        uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+
+      - name: fastlane 编译并签名
+        run: bundle exec fastlane ios ci_build
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Qiongtu-IPA
+          path: build/*.ipa
+          if-no-files-found: error

@@ -1,0 +1,104 @@
+# frozen_string_literal: true
+
+require "securerandom"
+
+default_platform(:ios)
+
+REPO_ROOT = File.expand_path("..", __dir__)
+PROJECT_PATH = File.join(REPO_ROOT, "XiuTu.xcodeproj")
+BUILD_DIR = File.join(REPO_ROOT, "build")
+KEYCHAIN_NAME = "ci-build"
+# create_keychain 会把钥匙串写到 ~/Library/Keychains/<name>-db
+KEYCHAIN_PATH = File.expand_path("~/Library/Keychains/#{KEYCHAIN_NAME}-db")
+
+platform :ios do
+  desc "用免费 Apple 开发者账号（Personal Team）编译并签名出 IPA"
+  lane :ci_build do
+    bundle_id = ENV["BUNDLE_ID"].to_s.strip
+    team_id = ENV["TEAM_ID"].to_s.strip
+    if bundle_id.empty?
+      UI.user_error!("BUNDLE_ID 为空：请设置 BUNDLE_ID secret，或在触发 workflow 时填写 bundle_id")
+    end
+    UI.user_error!("TEAM_ID 为空：请在 GitHub Secrets 里设置 TEAM_ID") if team_id.empty?
+
+    FileUtils.mkdir_p(BUILD_DIR)
+
+    keychain_password = "ci-#{SecureRandom.hex(16)}"
+    create_keychain(
+      name: KEYCHAIN_NAME,
+      password: keychain_password,
+      default_keychain: true,
+      unlock: true,
+      timeout: 3600,
+      lock_when_sleeps: false
+    )
+
+    # 免费账号只能创建 Development 证书。
+    # 注意：Apple Development 证书有数量上限，超限时需要先到
+    # https://developer.apple.com/account/resources/certificates/list 吊销不用的旧证书再重跑。
+    cert(
+      development: true,
+      team_id: team_id,
+      keychain_path: KEYCHAIN_PATH,
+      keychain_password: keychain_password,
+      output_path: BUILD_DIR
+    )
+
+    # 描述文件必须包含目标设备的 UDID 才能安装；填了 DEVICE_UDID 就先注册这台设备。
+    # 如果这台设备之前用同一个 Apple ID 装过 SideStore/AltStore，一般已经注册过了，可以不填。
+    device_udid = ENV["DEVICE_UDID"].to_s.strip
+    unless device_udid.empty?
+      register_devices(
+        team_id: team_id,
+        devices: { "GitHub Actions device" => device_udid }
+      )
+    end
+
+    # force: true 每次都重新生成描述文件，确保新注册的设备被包含进去。
+    # 免费账号的描述文件 7 天过期是苹果的限制，续签交给 SideStore，不影响这里的构建。
+    sigh(
+      development: true,
+      force: true,
+      team_id: team_id,
+      app_identifier: bundle_id,
+      filename: "ci.mobileprovision",
+      output_path: BUILD_DIR
+    )
+
+    profile = FastlaneCore::ProvisioningProfile.parse(lane_context[SharedValues::SIGH_PROFILE_PATH])
+    profile_uuid = profile["UUID"]
+    UI.user_error!("无法解析描述文件的 UUID") if profile_uuid.to_s.empty?
+
+    # 全部签名设置通过 xcargs 覆盖，不改动仓库里的工程文件。
+    gym(
+      project: PROJECT_PATH,
+      scheme: "XiuTu",
+      configuration: "Release",
+      clean: true,
+      # 工程开了 Mac Catalyst，这里显式只编 iOS 设备切片，archive 不含 Catalyst 变体
+      destination: "generic/platform=iOS",
+      output_directory: BUILD_DIR,
+      output_name: "Qiongtu",
+      export_method: "development",
+      xcargs: [
+        "CODE_SIGN_STYLE=Manual",
+        "CODE_SIGN_IDENTITY='Apple Development'",
+        "DEVELOPMENT_TEAM=#{team_id}",
+        "PRODUCT_BUNDLE_IDENTIFIER=#{bundle_id}",
+        "PROVISIONING_PROFILE_SPECIFIER=#{profile_uuid}",
+        "CURRENT_PROJECT_VERSION=#{ENV.fetch('GITHUB_RUN_NUMBER', '1')}"
+      ].join(" "),
+      export_options: {
+        method: "development",
+        teamID: team_id,
+        signingStyle: "manual",
+        signingCertificate: "Apple Development",
+        provisioningProfiles: { bundle_id => profile_uuid },
+        compileBitcode: false,
+        stripSwiftSymbols: true
+      }
+    )
+
+    UI.success("IPA 输出：#{lane_context[SharedValues::IPA_OUTPUT_PATH]}")
+  end
+end
